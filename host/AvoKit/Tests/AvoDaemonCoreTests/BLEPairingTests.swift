@@ -53,7 +53,10 @@ private func le(_ hex: String) -> [UInt8] {
         #expect(pairing.key(rand: [UInt8](repeating: 0, count: 8), ediv: [0, 0]) == stk)
         let keys = pairing.encrypted()
         let bond = BLEPairing.Key.derived(for: chipAddress)
-        #expect(keys == [[0x06] + bond.ltk, [0x07] + bond.ediv + bond.rand])
+        // In steps: too much for the type checker at once.
+        let information: [UInt8] = [0x06] + bond.ltk
+        let identification: [UInt8] = [0x07] + bond.ediv + bond.rand
+        #expect(keys == [information, identification])
         #expect(pairing.encrypted().isEmpty, "once")
         // The next connection's encryption, with the bond's key.
         #expect(pairing.key(rand: bond.rand, ediv: bond.ediv) == bond.ltk)

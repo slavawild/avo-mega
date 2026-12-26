@@ -342,32 +342,46 @@ import UniformTypeIdentifiers
         let red = CIImage(color: .red).cropped(to: CGRect(x: 0, y: 50, width: 100, height: 50))
         let blue = CIImage(color: .blue).cropped(to: CGRect(x: 0, y: 0, width: 100, height: 50))
         let picture = red.composited(over: blue)
-        func at(_ x: Double, _ y: Double, _ framing: VideoFraming) throws -> String {
+        /// The colors at these points (x, y from the top left).
+        func colors(_ framing: VideoFraming, _ points: [(Double, Double)]) throws -> [String] {
             let placed = JPEGEncoder.placing(picture, width: 100, height: 100, framing: framing)
             #expect(placed.extent == CGRect(x: 0, y: 0, width: 100, height: 100))
-            let c = try #require(color(try #require(JPEGEncoder().jpeg(placed)), x: x, y: y))
-            if c.red > 150, c.blue < 100 { return "red" }
-            if c.blue > 150, c.red < 100 { return "blue" }
-            return c.red < 40 && c.green < 40 && c.blue < 40 ? "black" : "\(c)"
+            let jpeg = try #require(JPEGEncoder().jpeg(placed))
+            var names: [String] = []
+            for (x, y) in points {
+                let c = try #require(color(jpeg, x: x, y: y))
+                if c.red > 150, c.blue < 100 {
+                    names.append("red")
+                } else if c.blue > 150, c.red < 100 {
+                    names.append("blue")
+                } else if c.red < 40, c.green < 40, c.blue < 40 {
+                    names.append("black")
+                } else {
+                    names.append("\(c)")
+                }
+            }
+            return names
         }
         for mode in [VideoFraming.Mode.fill, .fit, .stretch] {
             // Right half the picture: black on the left.
-            let right = VideoFraming(mode: mode, offsetX: 1)
-            #expect(try at(0.25, 0.25, right) == "black" && at(0.75, 0.25, right) == "red" && at(0.75, 0.75, right) == "blue")
+            let right = try colors(VideoFraming(mode: mode, offsetX: 1), [(0.25, 0.25), (0.75, 0.25), (0.75, 0.75)])
+            #expect(right == ["black", "red", "blue"])
             // Down half the picture: black above, its top half below.
-            let down = VideoFraming(mode: mode, offsetY: 1)
-            #expect(try at(0.5, 0.25, down) == "black" && at(0.5, 0.75, down) == "red")
+            let down = try colors(VideoFraming(mode: mode, offsetY: 1), [(0.5, 0.25), (0.5, 0.75)])
+            #expect(down == ["black", "red"])
             // Left and up at once: its bottom right quarter in the top left.
-            let both = VideoFraming(mode: mode, offsetX: -1, offsetY: -1)
-            #expect(try at(0.25, 0.25, both) == "blue" && at(0.75, 0.25, both) == "black" && at(0.25, 0.75, both) == "black")
+            let both = try colors(VideoFraming(mode: mode, offsetX: -1, offsetY: -1), [(0.25, 0.25), (0.75, 0.25), (0.25, 0.75)])
+            #expect(both == ["blue", "black", "black"])
         }
         // Zoomed in, the ends are the video's edges: no black.
-        let top = VideoFraming(mode: .fill, offsetY: 1, zoom: 3), bottom = VideoFraming(mode: .fill, offsetY: -1, zoom: 3)
-        #expect(try at(0.5, 0.05, top) == "red" && at(0.5, 0.95, top) == "red")
-        #expect(try at(0.5, 0.05, bottom) == "blue" && at(0.5, 0.95, bottom) == "blue")
+        let ends = [(0.5, 0.05), (0.5, 0.95)]
+        let top = try colors(VideoFraming(mode: .fill, offsetY: 1, zoom: 3), ends)
+        #expect(top == ["red", "red"])
+        let bottom = try colors(VideoFraming(mode: .fill, offsetY: -1, zoom: 3), ends)
+        #expect(bottom == ["blue", "blue"])
         // Half the size, moved right by a quarter of the picture: against its right edge.
-        let small = VideoFraming(mode: .fit, offsetX: 0.5, zoom: 0.5)
-        #expect(try at(0.4, 0.4, small) == "black" && at(0.9, 0.4, small) == "red")
+        let small = try colors(VideoFraming(mode: .fit, offsetX: 0.5, zoom: 0.5), [(0.4, 0.4), (0.9, 0.4)])
+        #expect(small == ["black", "red"])
     }
 
     /// A movie is decoded no bigger than the turned portrait the camera
