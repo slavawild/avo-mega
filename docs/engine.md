@@ -771,7 +771,13 @@ daemon plays it over ADB (vsock 6520, root through `su` on userdebug):
   scrcpy share, and its CNXN then goes to adbd (`ADBAuthGate`). A key that
   only offers itself (adb's "allow USB debugging?" prompt) is refused, as
   nobody inside Android would see the question;
-- once per data disk: Wi-Fi on and joined to VirtWifi, media volume at full
+- every boot: Wi-Fi on and on VirtWifi. A data disk's first boot asks
+  Android to join it; a later boot that does not find Android back on it
+  after 10 s asks too (`cmd wifi connect-network`), again after 15, 30 and
+  then every 60 s for up to 5 minutes (`GuestWiFi`). Android stops joining
+  a saved network by itself once its internet check failed there (blocked
+  or offline), and keeps that across restarts (issue #19);
+- once per data disk: media volume at full
   (the Mac's volume sets how loud), Thread off (no radio to simulate it),
   Bluetooth off only without a controller (below); every boot: UWB off (otherwise Android files a full bug
   report for the missing radio), the audio HAL without the MMAP and offload
@@ -923,13 +929,28 @@ its own on the port (`BLEProxyChip`, driven as its host by `HCIChip`; at
 most 12, not Apple's Continuity chatter, gone 30 s after the Mac last heard
 it). The chip advertises what the device advertises (rebuilt from
 CoreBluetooth's dictionary, `BLEAdvertisement`) from a random static
-address derived from the device's CoreBluetooth identifier. When Android
+address derived from the device's CoreBluetooth identifier. A device that
+advertised as connectable stays connectable, with that advertisement:
+beacons it sends in between (an iBeacon) are left out, as a chip that took
+them on was found but could not be connected to (`BLEProxyChip.merged`;
+the kind of advertising changes with advertising off). When Android
 connects, the Mac connects to the device and the chip serves its GATT
 database (`GATTServer`: GAP and GATT of its own, then the device's
 services; reads, writes, long writes, notifications and indications go to
-the device through `MacBluetoothLink`). Pairing is refused (SMP "pairing
-not supported"; CoreBluetooth pairs with the device itself) and L2CAP
-channels on a PSM are not offered. Classic Bluetooth (headsets, older
+the device through `MacBluetoothLink`). Android is offered the ATT MTU of
+the Mac's own connection to the device, so an app never writes more than
+the device takes; each write goes as the kind its characteristic takes (a
+request to a characteristic that takes only commands is sent as one and
+answered), and writes without response wait for CoreBluetooth's room
+instead of being dropped. CoreBluetooth reports the end of a connection
+Avo cancelled after Android may already have connected again: that report
+is the old link's, not the new one's. Android pairs with the chip by LE
+legacy Just Works (`BLEPairing`: the chip has no display and no keys), for
+apps that bond before they use a device; a bond gets a long term key
+derived from the chip's address, so it holds across restarts, and a later
+connection is encrypted with it. The device itself pairs with the Mac,
+which CoreBluetooth does when the device asks for it. L2CAP channels on a
+PSM are not offered. Classic Bluetooth (headsets, older
 controllers) has no way through. macOS asks for Bluetooth access the first
 time Android's Bluetooth is on (`NSBluetoothAlwaysUsageDescription`, in
 Avo.app and the daemon). `ProxyChipInNetsim` tests the chip against a real

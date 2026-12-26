@@ -23,6 +23,9 @@ enum AndroidKeys {
     }()
 
     static let leftShift: UInt16 = 42
+    /// KeyEvent.KEYCODE_V and META_CTRL_ON: Ctrl+V, Android's paste.
+    static let v: UInt32 = 50
+    static let metaCtrlOn: UInt32 = 0x1000
     /// KeyEvent.KEYCODE_BACK.
     static let back: UInt32 = 4
 
@@ -36,6 +39,12 @@ enum AndroidKeys {
             (0x10000, 117, 125), // META_META_ON
         ]
         return table.filter { metaState & $0.meta != 0 }.map { ($0.android, $0.linux) }
+    }
+
+    /// A Mac candidate can contain both Han characters and Latin letters. Pasting it
+    /// whole keeps Android's active input method from composing the letters again.
+    static func canTypeAsKeys(_ text: String) -> Bool {
+        text.allSatisfy { strokes(for: $0) != nil }
     }
 
     /// Key strokes that type `character` on a US layout: (evdev code, shift).

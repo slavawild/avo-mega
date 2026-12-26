@@ -179,6 +179,37 @@ final class FakeRemote: GATTRemote, Sendable {
         #expect(remote.state.withLock { $0.writes.last?.1 } == [1, 2, 3])
         #expect(await server.handle([0x0E, 1, 0, 2, 0]) == [0x01, 0x0E, 1, 0, 0x06], "Read Multiple is not supported")
     }
+
+    /// Android is offered no more than the Mac's connection to the device carries.
+    @Test func theMTUIsTheDevicesOwn() async {
+        let server = GATTServer(database: database, remote: FakeRemote(), deviceMTU: 185)
+        #expect(await server.handle([0x02, 0x05, 0x02]) == [0x03, 185, 0])
+        #expect(await server.mtu == 185)
+        let smaller = GATTServer(database: database, remote: FakeRemote(), deviceMTU: 185)
+        #expect(await smaller.handle([0x02, 100, 0]) == [0x03, 185, 0])
+        #expect(await smaller.mtu == 100)
+        let tiny = GATTServer(database: database, remote: FakeRemote(), deviceMTU: 0)
+        #expect(await tiny.handle([0x02, 0x05, 0x02]) == [0x03, 23, 0])
+    }
+
+    /// A serial-style characteristic that takes only commands (a BMS's or a heater's FFE1).
+    @Test func aRequestToACharacteristicThatTakesOnlyCommandsIsSentAsOne() async {
+        let remote = FakeRemote()
+        let id = GATTAttributeID(raw: 7)
+        let database = ATTDatabase(name: "BMS", services: [
+            GATTService(uuid: BLEUUID(0xFFE0), characteristics: [GATTCharacteristic(id: id, uuid: BLEUUID(0xFFE1), properties: 0x04)]),
+        ])
+        let server = GATTServer(database: database, remote: remote)
+        // GAP 1-5, GATT 6, the service 7, its characteristic's declaration 8 and value 9.
+        #expect(await server.handle([0x12, 9, 0, 0xAA]) == [0x13])
+        #expect(await server.handle([0x52, 9, 0, 0xBB]) == nil)
+        #expect(remote.state.withLock { $0.writes.map { [$0.0.raw, Int($0.1[0]), $0.2 ? 1 : 0] } } == [[7, 0xAA, 0], [7, 0xBB, 0]])
+        // One that takes no writes at all still refuses them.
+        let readOnly = ATTDatabase(name: "X", services: [
+            GATTService(uuid: BLEUUID(0xFFE0), characteristics: [GATTCharacteristic(id: id, uuid: BLEUUID(0xFFE1), properties: 0x12)]),
+        ])
+        #expect(await GATTServer(database: readOnly, remote: remote).handle([0x12, 9, 0, 0xAA]) == [0x01, 0x12, 9, 0, 0x03])
+    }
 }
 
 @Suite struct BLEProxyChipTests {
@@ -188,6 +219,23 @@ final class FakeRemote: GATTRemote, Sendable {
         #expect(address.count == 6 && address[5] & 0xC0 == 0xC0)
         #expect(BLEProxyChip.address(for: id) == address)
         #expect(BLEProxyChip.address(for: UUID()) != address)
+    }
+
+    /// A device that sends beacons between its connectable advertisements
+    /// stays connectable, with what it advertised then.
+    @Test func beaconsBetweenConnectableAdvertisementsAreLeftOut() {
+        var device = BLEAdvertisement()
+        device.name = "JK-BMS"
+        device.serviceUUIDs = [BLEUUID(0xFFE0)]
+        var beacon = BLEAdvertisement()
+        beacon.manufacturerData = [0x4C, 0x00, 0x02, 0x15]
+        beacon.connectable = false
+        #expect(BLEProxyChip.merged(beacon, over: device) == device)
+        #expect(BLEProxyChip.merged(device, over: beacon) == device, "a chip that started from a beacon becomes connectable")
+        #expect(BLEProxyChip.merged(beacon, over: beacon) == beacon, "a beacon alone stays one")
+        var renamed = device
+        renamed.name = "JK-BMS 2"
+        #expect(BLEProxyChip.merged(renamed, over: device) == renamed)
     }
 
     @Test func signalingRequestsAreRefused() {
@@ -268,6 +316,149 @@ struct ProxyChipInNetsim {
         let services = try await request([0x10, 0x01, 0x00, 0xFF, 0xFF, 0x00, 0x28])
         #expect(services.first == 0x11 && services.suffix(2) == [0x0D, 0x18])
         #expect(try await request([0x0A, 12, 0]) == [0x0B, 0x01])
+        await proxy.close()
+        await android.close()
+    }
+
+    /// A chip that first heard a beacon of the device advertises as
+    /// connectable once the device's own advertisement comes, and Android
+    /// connects to it.
+    @Test func aChipStartedFromABeaconBecomesConnectable() async throws {
+        let (netsimd, port) = try startNetsimd()
+        defer { netsimd.terminate() }
+        var chip: HCIChip?
+        for _ in 0..<100 where chip == nil {
+            chip = try? HCIChip.connect(port: port)
+            if chip == nil { try await Task.sleep(for: .milliseconds(100)) }
+        }
+        var beacon = BLEAdvertisement()
+        beacon.manufacturerData = [0x4C, 0x00, 0x02, 0x15] + [UInt8](repeating: 0x11, count: 21)
+        beacon.connectable = false
+        let proxy = BLEProxyChip(chip: try #require(chip), id: UUID(), advertisement: beacon) { FakeRemote() }
+        try await proxy.start()
+        var device = BLEAdvertisement()
+        device.name = "Heater"
+        device.serviceUUIDs = [BLEUUID(0xFFE0)]
+        await proxy.update(device)
+        await proxy.update(beacon)
+
+        let android = try HCIChip.connect(port: port)
+        await android.start()
+        try await android.command(HCIOpcode.reset)
+        try await android.command(HCIOpcode.setEventMask, [0xFF, 0xFF, 0xFB, 0xFF, 0x07, 0xF8, 0xBF, 0x3D])
+        try await android.command(HCIOpcode.leSetEventMask, [0x1F, 0, 0, 0, 0, 0, 0, 0])
+        try await android.command(HCIOpcode.leSetScanParameters, [0x01, 0x10, 0x00, 0x10, 0x00, 0x00, 0x00])
+        try await android.command(HCIOpcode.leSetScanEnable, [0x01, 0x00])
+        var events = android.packets.makeAsyncIterator()
+        var kind: UInt8?
+        while kind == nil, let packet = await events.next() {
+            // LE Advertising Report: subevent, count, event type (0 ADV_IND, 2 ADV_SCAN_IND, 4 SCAN_RSP), address type, address.
+            if case .event(0x3E, let p) = packet, p.first == 0x02, p.count > 11, Array(p[4..<10]) == proxy.address, p[2] != 0x04 {
+                kind = p[2]
+            }
+        }
+        #expect(kind == 0x00, "connectable, undirected")
+        try await android.command(HCIOpcode.leSetScanEnable, [0x00, 0x00])
+        try await android.command(HCIOpcode.leCreateConnection,
+                                  le16(0x0010) + le16(0x0010) + [0x00, 0x01] + proxy.address
+                                  + [0x00] + le16(0x0018) + le16(0x0028) + le16(0) + le16(0x0100) + le16(0) + le16(0))
+        var connected = false
+        while !connected, let packet = await events.next() {
+            if case .event(0x3E, let p) = packet, p.first == 0x01 { connected = p[1] == 0 }
+        }
+        #expect(connected)
+        await proxy.close()
+        await android.close()
+    }
+
+    /// Android bonds with the chip (Just Works), the link is encrypted with
+    /// the short-term key, the chip hands its key, and the next connection
+    /// is encrypted with that key.
+    @Test func androidBondsAndEncryptsAgainLater() async throws {
+        let (netsimd, port) = try startNetsimd()
+        defer { netsimd.terminate() }
+        var chip: HCIChip?
+        for _ in 0..<100 where chip == nil {
+            chip = try? HCIChip.connect(port: port)
+            if chip == nil { try await Task.sleep(for: .milliseconds(100)) }
+        }
+        var advertisement = BLEAdvertisement()
+        advertisement.name = "Leveler"
+        let proxy = BLEProxyChip(chip: try #require(chip), id: UUID(), advertisement: advertisement) { FakeRemote() }
+        try await proxy.start()
+
+        let android = try HCIChip.connect(port: port)
+        await android.start()
+        try await android.command(HCIOpcode.reset)
+        try await android.command(HCIOpcode.setEventMask, [0xFF, 0xFF, 0xFB, 0xFF, 0x07, 0xF8, 0xBF, 0x3D])
+        try await android.command(HCIOpcode.leSetEventMask, [0x1F, 0, 0, 0, 0, 0, 0, 0])
+        let own = try await android.command(HCIOpcode.readBDAddress)
+        let androidAddress = BLEPairing.Address(type: 0, bytes: Array(own.prefix(6)))
+        let chipAddress = BLEPairing.Address(type: 1, bytes: proxy.address)
+        var events = android.packets.makeAsyncIterator()
+
+        func connect() async throws -> UInt16 {
+            try await android.command(HCIOpcode.leCreateConnection,
+                                      le16(0x0010) + le16(0x0010) + [0x00, 0x01] + proxy.address
+                                      + [0x00] + le16(0x0018) + le16(0x0028) + le16(0) + le16(0x0100) + le16(0) + le16(0))
+            while let packet = await events.next() {
+                if case .event(0x3E, let p) = packet, p.first == 0x01, p[1] == 0 { return UInt16(p[2]) | UInt16(p[3]) << 8 }
+            }
+            throw ATTError.unlikelyError
+        }
+        func smp(_ connection: UInt16, _ pdu: [UInt8]?) async throws -> [UInt8] {
+            if let pdu { try await android.send(acl: connection, boundary: 0b00, le16(UInt16(pdu.count)) + le16(6) + pdu) }
+            while let packet = await events.next() {
+                if case .acl(connection, _, let data) = packet, data.count >= 4, data[2] == 6 { return Array(data[4...]) }
+            }
+            return []
+        }
+        func encrypt(_ connection: UInt16, rand: [UInt8], ediv: [UInt8], key: [UInt8]) async throws -> Bool {
+            try await android.command(HCIOpcode.leEnableEncryption, le16(connection) + rand + ediv + key)
+            while let packet = await events.next() {
+                if case .event(0x08, let p) = packet { return p[0] == 0 && p[3] == 1 }
+            }
+            return false
+        }
+
+        let first = try await connect()
+        let request: [UInt8] = [0x01, 0x03, 0x00, 0x01, 0x10, 0x00, 0x01]
+        let response = try await smp(first, request)
+        #expect(response.first == 0x02)
+        let random = (0..<16).map { _ in UInt8.random(in: .min ... .max) }
+        let confirm = BLEPairing.c1(BLEPairing.zeroKey, random, request: request, response: response,
+                                    initiator: androidAddress, responder: chipAddress)
+        let chipConfirm = try await smp(first, [0x03] + confirm)
+        let chipRandom = try await smp(first, [0x04] + random)
+        #expect(chipRandom.first == 0x04)
+        #expect(Array(chipConfirm.dropFirst()) == BLEPairing.c1(BLEPairing.zeroKey, Array(chipRandom.dropFirst()), request: request,
+                                                                response: response, initiator: androidAddress, responder: chipAddress))
+        let stk = BLEPairing.s1(BLEPairing.zeroKey, Array(chipRandom.dropFirst()), random)
+        #expect(try await encrypt(first, rand: [UInt8](repeating: 0, count: 8), ediv: [0, 0], key: stk))
+        let information = try await smp(first, nil)
+        let identification = try await smp(first, nil)
+        #expect(information.first == 0x06 && information.count == 17)
+        #expect(identification.first == 0x07 && identification.count == 11)
+        try await android.command(HCIOpcode.disconnect, le16(first) + [0x13])
+
+        // The bond: the next connection is encrypted with the chip's key.
+        var reconnected: UInt16?
+        for _ in 0..<20 where reconnected == nil {
+            reconnected = try? await connect()
+            if reconnected == nil { try await Task.sleep(for: .milliseconds(100)) }
+        }
+        let second = try #require(reconnected)
+        #expect(try await encrypt(second, rand: Array(identification[3...]), ediv: Array(identification[1..<3]),
+                                  key: Array(information.dropFirst())))
+        try await android.command(HCIOpcode.disconnect, le16(second) + [0x13])
+        // A key the chip never handed out does not encrypt.
+        var third: UInt16?
+        for _ in 0..<20 where third == nil {
+            third = try? await connect()
+            if third == nil { try await Task.sleep(for: .milliseconds(100)) }
+        }
+        #expect(try await encrypt(try #require(third), rand: Array(identification[3...]), ediv: Array(identification[1..<3]),
+                                  key: [UInt8](repeating: 0x5A, count: 16)) == false)
         await proxy.close()
         await android.close()
     }

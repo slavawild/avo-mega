@@ -6,6 +6,92 @@ number (`CFBundleVersion`) that only goes up; see
 [docs/versioning.md](docs/versioning.md). Releases up to build 113 were
 named "Preview N".
 
+## 1.1.2 (build 129)
+
+### Improved
+
+- **Simplified Chinese.** Avo now comes in Simplified Chinese next to
+  English and Indonesian: the Library, Settings, app windows and their
+  menus, the menu bar item, the key mapping editor and Translate Screen.
+  It follows the Mac's language (System Settings › General › Language &
+  Region). Thanks to Ebato (@Souitou-iop) for the translation (#26, #30).
+
+### Fixed
+
+- A Mac input method's commit that mixed scripts — Han characters together
+  with Latin letters and spaces, such as `AI助手 nihao 测试` — could reach
+  the app double-converted (`AI助手 你好测试`) when an Android input method
+  was handling the hardware keyboard, because Avo sent the Latin runs back
+  through that input method. Avo now delivers each committed text as one
+  piece, pasting the whole record whenever any character needs it, so a
+  mixed Mac commit arrives exactly as typed (#24). Thanks to @seven332.
+- New installations got the newest Android 17 build Google had published,
+  which Avo's own parts inside Android may not know. Those parts (resizing
+  a window in place, the cameras, the GPU drivers' wrappers, the short
+  audio periods) are made for exact builds of Android's files and stand
+  aside on any other, as on build 17087704. The Setup Assistant and
+  Settings › System › Android version now offer the build Avo was tested
+  with (16644040), marked Recommended, and a newer one only once Avo knows
+  it. An Android image already on the Mac stays listed and in use.
+
+### Changed
+
+- Clean Bluetooth builds from source use Rust 1.88, which the resolved build
+  dependencies now require; the bundled controller is rebuilt as `avo.2`
+  (#23). Thanks to @seven332.
+- Building the Bluetooth controller from source works with Xcode on another
+  volume than `/Applications` (`scripts/build-bluetooth.sh`).
+- Updated two libraries Avo builds on: `mio` 1.2.5 in the engine (#27) and
+  `swift-protobuf` 1.41.0 in the app (#28).
+
+## 1.1.1 (build 127)
+
+### Fixed
+
+- Settings › Developer options froze on opening and Android offered to
+  close Settings after a while (#20). Android's OEM lock asks the Mac
+  whether OEM unlocking is allowed, and nothing answered; Avo now does, as
+  Android's own emulator does: allowed, kept with Android's data.
+- Text from a Mac input method that a US keyboard has no key for (Chinese,
+  Japanese and Korean input methods, accented letters, emoji) never reached
+  Android (#22). Avo now pastes it into the app, as ⌘V does, and puts
+  back what Android's clipboard held a second after the typing stops; the
+  Mac's clipboard is not touched.
+
+## 1.1.0 (build 126)
+
+### New
+
+- **Bluetooth pairing.** Apps that pair with a Bluetooth LE device before
+  using it can now do so: Android pairs with the device's stand-in without
+  a code (Just Works), and the bond holds across restarts. The device
+  pairs with the Mac itself when it asks for that. Until now every pairing
+  was refused, which left those apps waiting or failing (#15).
+- **Touches feel like a finger.** Touches from the mouse and from key
+  mapping now carry a finger's own pressure, size and touch area, come
+  from the screen's touchscreen, and keep exact timing. A key-mapped tap
+  lands somewhere on its button instead of the same pixel every time, and
+  the view control touches down on a fresh spot within its area.
+
+### Fixed
+
+- After a restart Android could stay off the internet, with Wi-Fi on but
+  not connected to VirtWifi, until it was picked again by hand (#19).
+  Android stops joining a network by itself once its check for internet
+  access failed there, which happens where Google's check is blocked or
+  while the Mac is offline, and remembers that. Avo now checks at every
+  start, and when Android is not back on VirtWifi within a few seconds it
+  asks it to join, again after a growing wait, until it is on.
+- **Bluetooth:** apps could see the Mac's Bluetooth LE devices but not
+  connect to them, or the connection never got going (#15). A device that
+  sends beacons between its advertisements could show up in Android as one
+  that takes no connections; Android connecting again right after it let
+  go found the new connection cut by the end of the old one; apps were
+  told the connection carries more than the device takes, so long commands
+  never reached it; commands sent in a burst were dropped; and a write the
+  device takes only without an answer was refused. Avo now handles each of
+  these as a phone does.
+
 ## 1.0.0 (build 123)
 
 Avo 1.0: the first release with a plain version number, and the first that

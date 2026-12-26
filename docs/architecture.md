@@ -392,7 +392,10 @@ Input from a window, in order of precedence:
    cursor; Esc and a two-finger swipe left are Back; Cmd+C/V/X/A/Z map to
    Android's Ctrl shortcuts; editing keys (Return, Delete, arrows, …) are key
    events and everything printable goes through the macOS input method and
-   arrives as committed text, so every keyboard layout and IME types correctly.
+   arrives as committed text. On a stock Android image, text a US keyboard can
+   type is sent as keys, so an Android input method can compose it. If a text
+   record contains a character those keys cannot type, Avo pastes the whole
+   record. A Mac candidate such as `AI助手` reaches the editor in one paste.
 
 The guest focuses each display separately (`config_perDisplayFocusEnabled`),
 so typing goes to the app in the window you are typing in. With the GPU
@@ -1461,7 +1464,15 @@ daemon never reads files the user picks. Everything is in AvoPackages
   (`aosp_cf_arm64_only_phone-userdebug`); Control Panel defaults
   (`AvoBuildAPIEndpoint`, `…Key`, `…Branches`, `…Target`, `…MinimumSDK`)
   override them. Of a branch's successful builds (newest first) Avo offers
-  the newest of each Android version at or above API 36 (spec: AOSP 16+).
+  one of each Android version at or above API 36 (spec: AOSP 16+): the
+  build Avo was tested with (`AndroidBuildSource.testedBuilds`, under its
+  own security update) while the branch still has it and its image zip,
+  else the version's newest. Avo's own parts inside Android (GuestComposer,
+  GuestCamera, the GPU wrappers, GuestAudioHal) are made for exact builds
+  of Android's files and stand aside on any other, so a build Google
+  published after an Avo release would run without them; a build joins
+  `testedBuilds` once all of them know it. Images already on the Mac stay
+  listed and in use, whatever their build.
   A build's version comes from its `build.prop` artifact; within a branch
   versions only go up, so Avo reads evenly spaced builds, then only between
   two that differ, a few at a time, and caches every answer

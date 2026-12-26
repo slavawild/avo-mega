@@ -23,6 +23,7 @@
 #                                   only, not the network
 #   0003-exit-with-parent           it ends with avo-vmm, however avo-vmm
 #                                   ends
+#   0004-rust-toolchain             Rust 1.88 for the resolved build dependencies
 #
 # Rust is built unstripped: macOS 27's dyld refuses the proc-macro libraries
 # rustc's own stripping leaves ("mis-aligned LINKEDIT string pool"); the
@@ -31,7 +32,8 @@
 #   scripts/build-bluetooth.sh [--force]
 #
 # Sources are kept in build/rootcanal-src (Bazel's own cache is its usual
-# one); nothing happens when build/bluetooth is already this version.
+# one); nothing happens when build/bluetooth is already this version. Xcode
+# may be on another volume than /Applications (the script tells Bazel).
 # ROOTCANAL_SRC and BLUETOOTH_OUT name other folders. The Xcode build copies
 # build/bluetooth into Avo.app/Contents/Resources/bluetooth;
 # scripts/build-dmg.sh runs this first. Needs git and bazelisk
@@ -50,7 +52,7 @@ ROOTCANAL_COMMIT=574dc62546e0adcfacb6d6df4776f9d4f24d32d8
 # The Bazel its MODULE.bazel was made with (rules_rust 0.68, protobuf 33).
 BAZEL_VERSION=8.8.2
 # Bump with any change above.
-REVISION=avo.1
+REVISION=avo.2
 
 PATCH_SUM="$(cat "$PATCHES"/*.patch | shasum -a 256 | cut -c 1-12)"
 STAMP="$REVISION $ROOTCANAL_COMMIT $BAZEL_VERSION $MACOS_MINIMUM $PATCH_SUM"
@@ -78,6 +80,14 @@ echo "== building (bazel $BAZEL_VERSION, optimized, macOS $MACOS_MINIMUM)"
 FLAGS=(--compilation_mode=opt "--macos_minimum_os=$MACOS_MINIMUM"
        --@rules_rust//rust/settings:extra_rustc_flag=-Cstrip=none
        --@rules_rust//rust/settings:extra_exec_rustc_flag=-Cstrip=none)
+# An Xcode outside /Applications (another volume): Apple's toolchain counts
+# its SDK as its own only when told to look for such Xcodes; otherwise every
+# SDK header is an "absolute path inclusion" and the build stops.
+case "$(xcode-select -p 2>/dev/null)" in
+  /Applications/*|"$HOME"/Applications/*|/Library/*|"") ;;
+  *) export BAZEL_ALLOW_NON_APPLICATIONS_XCODE=1
+     FLAGS+=(--repo_env=BAZEL_ALLOW_NON_APPLICATIONS_XCODE=1) ;;
+esac
 (cd "$SRC" && USE_BAZEL_VERSION="$BAZEL_VERSION" bazelisk build "${FLAGS[@]}" //:rootcanal)
 BINARY="$(cd "$SRC" && USE_BAZEL_VERSION="$BAZEL_VERSION" bazelisk cquery "${FLAGS[@]}" --output=files //:rootcanal 2>/dev/null)"
 
