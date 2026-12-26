@@ -38,15 +38,31 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Use the newest Xcode 26
+      - name: Use the newest Xcode 26 that can compile Avo's icon
         run: |
-          XCODE=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
-          if [ -z "$XCODE" ]; then
-            echo "::error::No Xcode 26 on this runner; it has:"
-            ls -d /Applications/Xcode*.app
-            exit 1
-          fi
-          sudo xcode-select -s "$XCODE/Contents/Developer"
+          # On macOS 15 the actool of some Xcode 26 crashes on AppIcon.icon,
+          # and the build would only find out many minutes from now.
+          for XCODE in $(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -rV); do
+            [ -L "$XCODE" ] && continue
+            for attempt in 1 2; do
+              echo "== $XCODE, attempt $attempt"
+              OUT="$(mktemp -d)"
+              if DEVELOPER_DIR="$XCODE/Contents/Developer" xcrun actool \
+                  host/Avo/AppIcon.icon host/Avo/Assets.xcassets \
+                  --compile "$OUT" --app-icon AppIcon --platform macosx \
+                  --target-device mac --minimum-deployment-target 15.0 \
+                  --output-partial-info-plist "$OUT/icon.plist" \
+                  --output-format human-readable-text --errors --warnings \
+                  >"$OUT/log" 2>&1 && [ -s "$OUT/Assets.car" ]; then
+                sudo xcode-select -s "$XCODE/Contents/Developer"
+                exit 0
+              fi
+              grep -v "missing from root" "$OUT/log" | head -5 || true
+            done
+          done
+          echo "::error::No Xcode 26 here can compile Avo's icon; this runner has:"
+          ls -d /Applications/Xcode*.app
+          exit 1
 
       - name: Check toolchain
         run: |
