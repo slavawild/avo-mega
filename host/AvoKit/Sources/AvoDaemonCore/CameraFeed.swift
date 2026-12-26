@@ -344,9 +344,8 @@ final class JPEGEncoder: @unchecked Sendable {
     }
 
     /// `image` in `width`×`height` as `framing` says: covering it, whole on
-    /// black, or stretched to it; times its zoom. Where it overflows, its
-    /// position picks the part along the side that overflows most (the
-    /// other is centered); where it falls short, it is centered on black.
+    /// black, or stretched to it; times its zoom, and moved from the middle
+    /// by its offsets, each axis on its own; black where it does not reach.
     static func placing(_ image: CIImage, width: Int, height: Int, framing: VideoFraming) -> CIImage {
         let extent = image.extent
         let frame = CGRect(x: 0, y: 0, width: width, height: height)
@@ -359,11 +358,12 @@ final class JPEGEncoder: @unchecked Sendable {
         case .stretch: (sx, sy) = (wide * zoom, high * zoom)
         }
         let overX = extent.width * sx - CGFloat(width), overY = extent.height * sy - CGFloat(height)
-        // -1 keeps the left (top) edge, 1 the right (bottom) one.
-        let along = CGFloat(framing.clampedPosition)
-        let alongX = overX >= overY
-        let x = overX > 0 ? overX * (alongX ? (1 + along) / 2 : 0.5) : overX / 2
-        let y = overY > 0 ? overY * (alongX ? 0.5 : (1 - along) / 2) : overY / 2
+        // An offset's ends: the video's own edge, or half the picture when
+        // that is further, so that a side that just fits moves too.
+        let travelX = max(overX, CGFloat(width)) / 2, travelY = max(overY, CGFloat(height)) / 2
+        // Right and down are positive; y grows upward here.
+        let x = overX / 2 - CGFloat(framing.clampedOffsetX) * travelX
+        let y = overY / 2 + CGFloat(framing.clampedOffsetY) * travelY
         return image
             .transformed(by: CGAffineTransform(translationX: -extent.minX, y: -extent.minY)
                 .concatenating(CGAffineTransform(scaleX: sx, y: sy))

@@ -3516,6 +3516,16 @@
         }
       }
     },
+    "Center" : {
+      "localizations" : {
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tengahkan"
+          }
+        }
+      }
+    },
     "CPU" : {
       "localizations" : {
         "id" : {
@@ -7159,12 +7169,32 @@
         }
       }
     },
+    "Move down or up" : {
+      "localizations" : {
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geser ke bawah atau atas"
+          }
+        }
+      }
+    },
     "Move my Android data there" : {
       "localizations" : {
         "id" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Pindahkan data Android saya ke sana"
+          }
+        }
+      }
+    },
+    "Move right or left" : {
+      "localizations" : {
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geser ke kanan atau kiri"
           }
         }
       }
@@ -8346,6 +8376,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Potret"
+          }
+        }
+      }
+    },
+    "Position" : {
+      "localizations" : {
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Posisi"
           }
         }
       }
@@ -9724,6 +9764,16 @@
         }
       }
     },
+    "Source" : {
+      "localizations" : {
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sumber"
+          }
+        }
+      }
+    },
     "Speed" : {
       "localizations" : {
         "id" : {
@@ -10435,6 +10485,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Paketnya harus sesuai dengan Android Anda: MindTheGapps %1$@.0.0 untuk arm64, untuk Android %2$@."
+          }
+        }
+      }
+    },
+    "The picture full, the video cropped to it; X and Y pick the part that shows, with black past its edge. Apps show the front camera mirrored." : {
+      "localizations" : {
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gambar terisi penuh, video dipotong mengikutinya; X dan Y memilih bagian yang tampil, dengan warna hitam di luar tepinya. Aplikasi menampilkan kamera depan seperti cermin."
           }
         }
       }

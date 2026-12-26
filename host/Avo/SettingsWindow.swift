@@ -94,6 +94,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .devices: ["Wi-Fi", "Bluetooth", String(localized: "Location"), "GPS", String(localized: "Network speed"),
                         "5G", "4G", "LTE", "3G", "EDGE", String(localized: "Offline"), "SIM", String(localized: "Mobile network"),
                         String(localized: "Mobile data"), String(localized: "Signal"), String(localized: "Cameras"),
+                        String(localized: "Back camera"), String(localized: "Front camera"),
                         String(localized: "Camera"), "Webcam", String(localized: "Sound"), String(localized: "Volume"),
                         String(localized: "Microphone"), String(localized: "Clipboard"),
                         String(localized: "Privacy"), String(localized: "Scrolling"), String(localized: "Mouse"),

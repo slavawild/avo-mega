@@ -16,20 +16,21 @@ import UniformTypeIdentifiers
         var config = VMConfig()
         let old = config
         config.cameraVideoFraming["/Videos/1/clip.mov"] = VideoFraming(mode: .fit)
-        config.cameraVideoFraming["/Videos/2/wide.mp4"] = VideoFraming(mode: .fill, position: -0.5)
+        config.cameraVideoFraming["/Videos/2/wide.mp4"] = VideoFraming(mode: .fill, offsetX: -0.5, offsetY: 0.25)
         #expect(config.effect(of: old) == .immediate)
         let decoded = try JSONDecoder().decode(VMConfig.self, from: JSONEncoder().encode(config))
         #expect(decoded.cameraVideoFraming == config.cameraVideoFraming)
         // Framing from before rotation and zoom: unturned, unzoomed.
         let older = Data(#"{"cameraVideoFraming": {"/a.mov": {"mode": "fit", "position": 0.5}}}"#.utf8)
-        #expect(try JSONDecoder().decode(VMConfig.self, from: older).cameraVideoFraming["/a.mov"] == VideoFraming(mode: .fit, position: 0.5))
+        #expect(try JSONDecoder().decode(VMConfig.self, from: older).cameraVideoFraming["/a.mov"] == VideoFraming(mode: .fit))
+        // Aimed before the offsets existed: its right part shows, moved left.
+        let aimed = Data(#"{"cameraVideoFraming": {"/a.mov": {"mode": "fill", "position": 0.5, "rotation": 1, "zoom": 2}}}"#.utf8)
+        #expect(try JSONDecoder().decode(VMConfig.self, from: aimed).cameraVideoFraming["/a.mov"]
+            == VideoFraming(mode: .fill, offsetX: -0.5, rotation: 1, zoom: 2))
         let unknown = Data(#"{"cameraVideoFraming": {"/a.mov": {"mode": "zoom", "position": 0}}}"#.utf8)
         #expect(try JSONDecoder().decode(VMConfig.self, from: unknown).cameraVideoFraming == [:])
-        #expect(VideoFraming(position: 7).clampedPosition == 1 && VideoFraming(position: -.infinity).clampedPosition == 0)
+        #expect(VideoFraming(offsetX: 7).clampedOffsetX == 1 && VideoFraming(offsetY: -.infinity).clampedOffsetY == 0)
         #expect(VideoFraming(zoom: 10).clampedZoom == 3 && VideoFraming(zoom: 0.1).clampedZoom == 0.5 && VideoFraming(zoom: .nan).clampedZoom == 1)
-        // A part to choose only where some of the video is cropped.
-        #expect(VideoFraming(mode: .fill).crops && !VideoFraming(mode: .fit).crops && !VideoFraming(mode: .stretch).crops)
-        #expect(VideoFraming(mode: .stretch, zoom: 1.5).crops)
     }
 
     /// Whose sound Android's microphone hears: the front camera's video,
@@ -295,7 +296,7 @@ import UniformTypeIdentifiers
     }
 
     /// A wide picture, red on the left and blue on the right, in a square:
-    /// filling shows the part its position says, whole it sits on black.
+    /// filling shows the part its offset says, whole it sits on black.
     @Test func videosFillOrFitAsTheirFramingSays() throws {
         let red = CIImage(color: .red).cropped(to: CGRect(x: 0, y: 0, width: 100, height: 100))
         let blue = CIImage(color: .blue).cropped(to: CGRect(x: 100, y: 0, width: 100, height: 100))
@@ -309,9 +310,9 @@ import UniformTypeIdentifiers
         let isRed = { (c: (red: Int, green: Int, blue: Int)) in c.red > 150 && c.blue < 100 }
         let isBlue = { (c: (red: Int, green: Int, blue: Int)) in c.blue > 150 && c.red < 100 }
         let isBlack = { (c: (red: Int, green: Int, blue: Int)) in c.red < 40 && c.green < 40 && c.blue < 40 }
-        let left = try colors(VideoFraming(mode: .fill, position: -1))
+        let left = try colors(VideoFraming(mode: .fill, offsetX: 1))
         #expect(isRed(left[0]) && isRed(left[1]), "its left edge: \(left)")
-        let right = try colors(VideoFraming(mode: .fill, position: 1))
+        let right = try colors(VideoFraming(mode: .fill, offsetX: -1))
         #expect(isBlue(right[0]) && isBlue(right[1]), "its right edge: \(right)")
         let middle = try colors(VideoFraming())
         #expect(isRed(middle[0]) && isBlue(middle[1]), "its middle: \(middle)")
@@ -320,10 +321,10 @@ import UniformTypeIdentifiers
         // Stretched: all of it, top to bottom, no black.
         let stretched = try colors(VideoFraming(mode: .stretch))
         #expect(isRed(stretched[0]) && isBlue(stretched[1]) && !isBlack(stretched[2]), "stretched: \(stretched)")
-        // Zoomed in twice, the position picks within the left or right half.
-        let closeLeft = try colors(VideoFraming(mode: .fill, position: -1, zoom: 2))
+        // Zoomed in twice, the offset picks within the left or right half.
+        let closeLeft = try colors(VideoFraming(mode: .fill, offsetX: 1, zoom: 2))
         #expect(isRed(closeLeft[0]) && isRed(closeLeft[1]), "zoomed on its left: \(closeLeft)")
-        let closeRight = try colors(VideoFraming(mode: .fill, position: 1, zoom: 2))
+        let closeRight = try colors(VideoFraming(mode: .fill, offsetX: -1, zoom: 2))
         #expect(isBlue(closeRight[0]) && isBlue(closeRight[1]), "zoomed on its right: \(closeRight)")
         // Zoomed out, black around it, the video in the middle.
         let away = try colors(VideoFraming(mode: .stretch, zoom: 0.5))
@@ -331,6 +332,42 @@ import UniformTypeIdentifiers
         let awayJPEG = try #require(JPEGEncoder().jpeg(JPEGEncoder.placing(wide, width: 100, height: 100, framing: VideoFraming(mode: .stretch, zoom: 0.5))))
         let inside = try #require(color(awayJPEG, x: 0.4, y: 0.5))
         #expect(inside.red > 150, "the video in the middle: \(inside)")
+    }
+
+    /// A video moves along both axes in every mode: right and down are
+    /// positive, black shows where it has left, and one that does not reach
+    /// the picture's edges moves within it.
+    @Test func videosMoveAlongBothAxes() throws {
+        // Red above, blue below, exactly the picture's shape.
+        let red = CIImage(color: .red).cropped(to: CGRect(x: 0, y: 50, width: 100, height: 50))
+        let blue = CIImage(color: .blue).cropped(to: CGRect(x: 0, y: 0, width: 100, height: 50))
+        let picture = red.composited(over: blue)
+        func at(_ x: Double, _ y: Double, _ framing: VideoFraming) throws -> String {
+            let placed = JPEGEncoder.placing(picture, width: 100, height: 100, framing: framing)
+            #expect(placed.extent == CGRect(x: 0, y: 0, width: 100, height: 100))
+            let c = try #require(color(try #require(JPEGEncoder().jpeg(placed)), x: x, y: y))
+            if c.red > 150, c.blue < 100 { return "red" }
+            if c.blue > 150, c.red < 100 { return "blue" }
+            return c.red < 40 && c.green < 40 && c.blue < 40 ? "black" : "\(c)"
+        }
+        for mode in [VideoFraming.Mode.fill, .fit, .stretch] {
+            // Right half the picture: black on the left.
+            let right = VideoFraming(mode: mode, offsetX: 1)
+            #expect(try at(0.25, 0.25, right) == "black" && at(0.75, 0.25, right) == "red" && at(0.75, 0.75, right) == "blue")
+            // Down half the picture: black above, its top half below.
+            let down = VideoFraming(mode: mode, offsetY: 1)
+            #expect(try at(0.5, 0.25, down) == "black" && at(0.5, 0.75, down) == "red")
+            // Left and up at once: its bottom right quarter in the top left.
+            let both = VideoFraming(mode: mode, offsetX: -1, offsetY: -1)
+            #expect(try at(0.25, 0.25, both) == "blue" && at(0.75, 0.25, both) == "black" && at(0.25, 0.75, both) == "black")
+        }
+        // Zoomed in, the ends are the video's edges: no black.
+        let top = VideoFraming(mode: .fill, offsetY: 1, zoom: 3), bottom = VideoFraming(mode: .fill, offsetY: -1, zoom: 3)
+        #expect(try at(0.5, 0.05, top) == "red" && at(0.5, 0.95, top) == "red")
+        #expect(try at(0.5, 0.05, bottom) == "blue" && at(0.5, 0.95, bottom) == "blue")
+        // Half the size, moved right by a quarter of the picture: against its right edge.
+        let small = VideoFraming(mode: .fit, offsetX: 0.5, zoom: 0.5)
+        #expect(try at(0.4, 0.4, small) == "black" && at(0.9, 0.4, small) == "red")
     }
 
     /// A movie is decoded no bigger than the turned portrait the camera

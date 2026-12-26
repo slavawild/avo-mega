@@ -51,9 +51,9 @@ public enum CameraSource: Hashable, Sendable {
 }
 
 /// How a camera's video fills the picture (Settings › Devices › Cameras):
-/// all of it, cropped where `position` says; the whole video with black
-/// around it; or stretched to it. Turned `rotation` quarters clockwise
-/// first, and `zoom` times the size its mode gives. Kept per video
+/// all of it, the video cropped; the whole video with black around it; or
+/// stretched to it. Turned `rotation` quarters clockwise first, `zoom`
+/// times the size its mode gives, and moved by its offsets. Kept per video
 /// (`VMConfig.cameraVideoFraming`).
 public struct VideoFraming: Codable, Hashable, Sendable {
     public enum Mode: String, Codable, Hashable, Sendable {
@@ -71,33 +71,47 @@ public struct VideoFraming: Codable, Hashable, Sendable {
     public static let zoomRange: ClosedRange<Double> = 0.5...3
 
     public var mode: Mode
-    /// Filling, which part of the video shows along the side it is cropped
-    /// on: -1 its left (or top) edge, 0 its middle, 1 its right (or bottom).
-    public var position: Double
+    /// How far the video is moved from the middle, -1 to 1: right and down
+    /// are positive. At its ends the video has moved to its own edge, or
+    /// half the picture's side when that is further (black shows past it).
+    public var offsetX: Double
+    public var offsetY: Double
     /// Quarter turns clockwise of the upright video (0 to 3), for one that
     /// was recorded on its side or should be.
     public var rotation: Int
     /// Times the size `mode` gives: above 1 the video comes closer (and is
-    /// cropped, `position` choosing the part), below 1 it goes away (black
+    /// cropped, the offsets choosing the part), below 1 it goes away (black
     /// around it).
     public var zoom: Double
 
-    public init(mode: Mode = .fill, position: Double = 0, rotation: Int = 0, zoom: Double = 1) {
+    public init(mode: Mode = .fill, offsetX: Double = 0, offsetY: Double = 0, rotation: Int = 0, zoom: Double = 1) {
         self.mode = mode
-        self.position = position
+        self.offsetX = offsetX
+        self.offsetY = offsetY
         self.rotation = rotation
         self.zoom = zoom
     }
 
-    private enum CodingKeys: String, CodingKey { case mode, position, rotation, zoom }
+    private enum CodingKeys: String, CodingKey { case mode, offsetX, offsetY, rotation, zoom }
+    /// Before the offsets: the part shown along the side cropped most, -1
+    /// its left (or top) edge to 1 its right (or bottom) one.
+    private enum OlderKeys: String, CodingKey { case position }
 
-    /// Framing saved before rotation and zoom existed has neither.
+    /// Framing saved before rotation, zoom or the offsets existed lacks them.
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         mode = try container.decode(Mode.self, forKey: .mode)
-        position = try container.decode(Double.self, forKey: .position)
         rotation = try container.decodeIfPresent(Int.self, forKey: .rotation) ?? 0
         zoom = try container.decodeIfPresent(Double.self, forKey: .zoom) ?? 1
+        offsetX = try container.decodeIfPresent(Double.self, forKey: .offsetX) ?? 0
+        offsetY = try container.decodeIfPresent(Double.self, forKey: .offsetY) ?? 0
+        // Which side was cropped is not saved; it is the width for a
+        // landscape video, the usual one to aim. To show its right part, it
+        // moves left. Uncropped, the position did nothing.
+        if !container.contains(.offsetX), mode == .fill || zoom > 1,
+           let position = try decoder.container(keyedBy: OlderKeys.self).decodeIfPresent(Double.self, forKey: .position) {
+            offsetX = 0 - position
+        }
     }
 
     /// `zoom` within `zoomRange`.
@@ -105,14 +119,14 @@ public struct VideoFraming: Codable, Hashable, Sendable {
         min(max(zoom.isFinite ? zoom : 1, Self.zoomRange.lowerBound), Self.zoomRange.upperBound)
     }
 
-    /// Whether some of the video is cropped, so `position` has a part to choose.
-    public var crops: Bool { mode == .fill || clampedZoom > 1 }
-
     /// `rotation` as 0, 1, 2 or 3 quarter turns clockwise.
     public var quarterTurns: Int { ((rotation % 4) + 4) % 4 }
 
-    /// `position` within -1…1.
-    public var clampedPosition: Double { min(max(position.isFinite ? position : 0, -1), 1) }
+    /// The offsets within -1…1.
+    public var clampedOffsetX: Double { Self.clamped(offsetX) }
+    public var clampedOffsetY: Double { Self.clamped(offsetY) }
+
+    private static func clamped(_ offset: Double) -> Double { min(max(offset.isFinite ? offset : 0, -1), 1) }
 }
 
 extension CameraSource: Codable {

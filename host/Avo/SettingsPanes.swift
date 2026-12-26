@@ -592,14 +592,6 @@ struct SystemPane: View {
             .shown(sections.contains(.bluetooth))
             Section {
                 Toggle("Cameras", isOn: Binding(get: { config.camerasEnabled }, set: { value in model.update { $0.camerasEnabled = value } }))
-                if config.camerasEnabled {
-                    let videos = Set([config.backCamera, config.frontCamera].compactMap(\.videoFilePath))
-                    let framing = Binding(get: { config.cameraVideoFraming }, set: { value in model.update { $0.cameraVideoFraming = value } })
-                    CameraPicker(title: "Back camera", camera: 0, videosInUse: videos, otherVideo: config.frontCamera.videoFilePath, framing: framing,
-                                 selection: Binding(get: { config.backCamera }, set: { value in model.update { $0.backCamera = value } }))
-                    CameraPicker(title: "Front camera", camera: 1, videosInUse: videos, otherVideo: config.backCamera.videoFilePath, framing: framing,
-                                 selection: Binding(get: { config.frontCamera }, set: { value in model.update { $0.frontCamera = value } }))
-                }
                 RestartNote(text: "Turning cameras on or off, or giving Android a Mac camera, a video or no camera, applies when Android restarts; switching between cameras after that applies at once.")
             } header: {
                 HelpTitle("Cameras") {
@@ -610,6 +602,10 @@ struct SystemPane: View {
                 }
             }
             .shown(sections.contains(.cameras))
+            CameraSection(title: "Back camera", symbol: "camera.fill", camera: 0, config: config, source: \.backCamera, other: \.frontCamera)
+                .shown(sections.contains(.cameras) && config.camerasEnabled)
+            CameraSection(title: "Front camera", symbol: "person.crop.square.fill", camera: 1, config: config, source: \.frontCamera, other: \.backCamera)
+                .shown(sections.contains(.cameras) && config.camerasEnabled)
             Section("Sound") {
                 AndroidVolumeRow()
                 RecordAndroidSoundRow()
@@ -1102,6 +1098,37 @@ struct CopyButton: View {
     }
 }
 
+/// One of Android's cameras in a card of its own, so that the back camera's
+/// controls and the front one's are never taken for each other's.
+private struct CameraSection: View {
+    @Environment(ControlPanelModel.self) private var model
+    let title: LocalizedStringKey
+    let symbol: String
+    /// As avo-vmm numbers them: 0 back, 1 front.
+    let camera: Int
+    let config: VMConfig
+    let source: WritableKeyPath<VMConfig, CameraSource> & Sendable
+    let other: KeyPath<VMConfig, CameraSource> & Sendable
+
+    var body: some View {
+        Section {
+            CameraPicker(title: title, camera: camera,
+                         videosInUse: Set([config.backCamera, config.frontCamera].compactMap(\.videoFilePath)),
+                         otherVideo: config[keyPath: other].videoFilePath,
+                         framing: Binding(get: { config.cameraVideoFraming }, set: { value in model.update { $0.cameraVideoFraming = value } }),
+                         selection: Binding(get: { config[keyPath: source] }, set: { value in model.update { $0[keyPath: source] = value } }))
+        } header: {
+            HStack(spacing: 8) {
+                Image(systemName: symbol)
+                    .foregroundStyle(Haze.accent)
+                    .frame(width: 20)
+                    .accessibilityHidden(true)
+                Text(title)
+            }
+        }
+    }
+}
+
 /// One of Android's cameras (CameraSource): emulated, none, or one of this
 /// Mac's cameras, which come and go as they are plugged in. A chosen camera
 /// that is not connected stays chosen (CameraFeed then uses the Mac's
@@ -1129,7 +1156,7 @@ struct CameraPicker: View {
     @State private var processingVideo = false
 
     var body: some View {
-        LabeledContent(title) {
+        LabeledContent("Source") {
             HazePicker(title, selection: $selection) {
                 HazeOption("Emulated", CameraSource.emulated)
                 HazeOption("None", CameraSource.none)
@@ -1381,8 +1408,8 @@ struct VideoPlaybackControls: View {
 
 /// How a camera's video fills Android's picture (VideoFraming): filling it
 /// (cropped), whole on black, or stretched to it; turned, zoomed, and
-/// where it is cropped, which part shows. Android shows a change at its
-/// next frame; the sliders write when they are let go.
+/// moved along both axes. Android shows a change at its next frame; the
+/// sliders write when they are let go.
 struct VideoFramingControls: View {
     @Binding var framing: VideoFraming
 
@@ -1401,21 +1428,44 @@ struct VideoFramingControls: View {
             Text($0, format: .percent.precision(.fractionLength(0)))
         }
         .accessibilityLabel(Text("Zoom"))
-        if framing.crops {
-            FramingSlider(value: Binding(get: { framing.clampedPosition }, set: { framing.position = $0 }),
-                          range: -1...1, step: 0.05, leading: "arrow.left", trailing: "arrow.right")
-                .accessibilityLabel(Text("Which part of the video shows"))
+        LabeledContent("Position") {
+            Button("Center") {
+                var centered = framing
+                (centered.offsetX, centered.offsetY) = (0, 0)
+                framing = centered
+            }
+            .disabled(framing.offsetX == 0 && framing.offsetY == 0)
         }
+        offsetSlider("X", value: Binding(get: { framing.clampedOffsetX }, set: { framing.offsetX = $0 }),
+                     leading: "arrow.left", trailing: "arrow.right")
+            .accessibilityLabel(Text("Move right or left"))
+            .hazeRowNote()
+        offsetSlider("Y", value: Binding(get: { framing.clampedOffsetY }, set: { framing.offsetY = $0 }),
+                     leading: "arrow.up", trailing: "arrow.down")
+            .accessibilityLabel(Text("Move down or up"))
+            .hazeRowNote()
         note
             .font(.mona(12))
             .foregroundStyle(Haze.textTertiary)
             .hazeRowNote()
     }
 
+    /// One axis: its letter, a slider from the middle both ways, and how far.
+    private func offsetSlider(_ axis: String, value: Binding<Double>, leading: String, trailing: String) -> some View {
+        HStack(spacing: 10) {
+            Text(verbatim: axis)
+                .foregroundStyle(Haze.textSecondary)
+                .frame(width: 12, alignment: .leading)
+            FramingSlider(value: value, range: -1...1, step: 0.01, leading: leading, trailing: trailing) {
+                Text(Int(($0 * 100).rounded()), format: .percent.sign(strategy: .always(includingZero: false)))
+            }
+        }
+    }
+
     private var note: Text {
         switch framing.mode {
         case .fill:
-            Text("The picture full, the video cropped to it; the arrows pick the part that shows. Apps show the front camera mirrored.")
+            Text("The picture full, the video cropped to it; X and Y pick the part that shows, with black past its edge. Apps show the front camera mirrored.")
         case .fit:
             Text("All of the video, with black where it does not reach the picture’s edges.")
         case .stretch:
@@ -1425,14 +1475,14 @@ struct VideoFramingControls: View {
 }
 
 /// A slider between two symbols that writes its value when it is let go,
-/// with the value beside it when `label` gives one.
+/// with the value beside it as `label` gives it.
 struct FramingSlider<Label: View>: View {
     @Binding var value: Double
     let range: ClosedRange<Double>
     let step: Double
     let leading: String
     let trailing: String
-    var label: ((Double) -> Label)?
+    let label: (Double) -> Label
     @State private var draft: Double?
 
     init(value: Binding<Double>, range: ClosedRange<Double>, step: Double, leading: String, trailing: String,
@@ -1459,25 +1509,12 @@ struct FramingSlider<Label: View>: View {
                 }
             }
             Image(systemName: trailing).foregroundStyle(Haze.textTertiary)
-            if let label {
-                label(draft ?? value)
-                    .font(.mona(12))
-                    .foregroundStyle(Haze.textTertiary)
-                    .monospacedDigit()
-                    .frame(minWidth: 40, alignment: .trailing)
-            }
+            label(draft ?? value)
+                .font(.mona(12))
+                .foregroundStyle(Haze.textTertiary)
+                .monospacedDigit()
+                .frame(minWidth: 44, alignment: .trailing)
         }
-    }
-}
-
-extension FramingSlider where Label == EmptyView {
-    init(value: Binding<Double>, range: ClosedRange<Double>, step: Double, leading: String, trailing: String) {
-        _value = value
-        self.range = range
-        self.step = step
-        self.leading = leading
-        self.trailing = trailing
-        self.label = nil
     }
 }
 
