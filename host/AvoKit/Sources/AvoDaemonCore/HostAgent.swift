@@ -203,6 +203,8 @@ actor HostAgent: DisplayResizing {
     /// for Android to be ready (GuestCamera.locationCommand).
     private var cameraLocationCommand: String?
     private var pendingCameraLocation: String?
+    /// One root command at a time; while it runs, newer fixes wait in pending.
+    private var applyingCameraLocation = false
 
     init(engine: EngineControl, frames: FrameBridge, adbKey: ADBKey,
          connectGuest: @escaping @Sendable (UInt32) async throws -> any ByteStream) {
@@ -3403,7 +3405,7 @@ extension HostAgent {
     }
 
     /// Pass Avo's current Location fix to the patched camera HAL, whose JPEGs
-    /// carry it as GPS EXIF (GuestCamera). A nil fix clears the properties so
+    /// carry it as GPS EXIF (GuestCamera). A nil fix clears the property so
     /// the next photo has no GPS. Before Android is ready the latest command
     /// waits and `prepare` applies it; unchanged fixes cost no ADB command.
     func setCameraLocation(_ fix: LocationFix?) async {
@@ -3412,11 +3414,19 @@ extension HostAgent {
         await applyCameraLocationIfNeeded()
     }
 
+    /// Applies fixes in order, one at a time: a fix arriving during `root` only
+    /// replaces pending, and the loop sends the latest after the current one.
+    /// A failed command stays pending so the next fix (or prepare) retries it;
+    /// the cache changes only after root succeeded.
     private func applyCameraLocationIfNeeded() async {
-        guard let command = pendingCameraLocation, command != cameraLocationCommand else { return }
-        pendingCameraLocation = nil
-        guard let result = try? await root(command), result.succeeded else { return }
-        cameraLocationCommand = command
+        guard !applyingCameraLocation else { return }
+        applyingCameraLocation = true
+        defer { applyingCameraLocation = false }
+        while let command = pendingCameraLocation, command != cameraLocationCommand {
+            guard let result = try? await root(command), result.succeeded else { return }
+            cameraLocationCommand = command
+            if pendingCameraLocation == command { pendingCameraLocation = nil }
+        }
     }
 }
 

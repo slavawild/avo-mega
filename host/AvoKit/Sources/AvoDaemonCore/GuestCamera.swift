@@ -27,11 +27,12 @@ import Foundation
 /// are (`CameraFeed.sensorOrientation`).
 ///
 /// The same padding holds a helper called from the HAL's JPEG creation,
-/// after its EXIF object has Make/Model and before it generates APP1. When
-/// `vendor.avo.camera.latitude` and `vendor.avo.camera.longitude` (signed
-/// microdegrees) both have a value, it calls ExifUtils' setGpsLatitude and
-/// setGpsLongitude so the photo carries the location Avo reports to Android.
-/// With either property empty, the photo has no GPS EXIF.
+/// after its EXIF object has Make/Model and before it generates APP1. It
+/// reads `vendor.avo.camera.location`, "lat,lon" in signed microdegrees
+/// (one property, so the pair cannot be torn), validates both ranges and, if
+/// present, calls ExifUtils' setGpsLatitude and setGpsLongitude so the photo
+/// carries the location Avo reports to Android. With the property empty the
+/// photo has no GPS EXIF.
 ///
 /// Every boot with those cameras, when the nodes are the engine's devices
 /// in that order, the copy is bind-mounted over the APEX's file (the image
@@ -58,10 +59,10 @@ enum GuestCamera {
     /// /vendor/etc/external_camera_config.xml).
     static let configFile = staging + "/config.xml"
     static let featuresFile = "/vendor/etc/permissions/avo-cameras.xml"
-    /// Where the patched HAL reads the location to put in a JPEG's GPS EXIF,
-    /// as signed microdegrees (the same fix Avo's Location gives Android).
-    static let latitudeProperty = "vendor.avo.camera.latitude"
-    static let longitudeProperty = "vendor.avo.camera.longitude"
+    /// Where the patched HAL reads the location to put in a JPEG's GPS EXIF:
+    /// "latitude,longitude" in signed microdegrees (the same fix Avo's
+    /// Location gives Android), or empty for no fix.
+    static let locationProperty = "vendor.avo.camera.location"
 
     /// The device nodes in the engine's order: back, front.
     static let nodes = ["/sys/class/video4linux/video1/name", "/sys/class/video4linux/video2/name"]
@@ -98,16 +99,19 @@ enum GuestCamera {
         let patches: [Patch]
     }
 
-    /// The previous copy this fork's camera patch made (before location EXIF).
-    /// Applying the patches below to that copy yields the current one too, so
-    /// an Avo updated while Android is running can patch the mounted copy in
-    /// place.
-    static let previousPatchedSHA256 = "2b81a1a1cee8407dbb521271ca9847bc8039ea8abb2fd888e049f6410dd6bd04"
+    /// The copies earlier Avos of this fork made (before location EXIF, and
+    /// with the first two-property GPS helper). Applying the patches below to
+    /// any of them yields the current copy too, so an Avo updated while
+    /// Android is running can patch the mounted copy in place.
+    static let previousPatchedSHA256s: Set<String> = [
+        "2b81a1a1cee8407dbb521271ca9847bc8039ea8abb2fd888e049f6410dd6bd04",
+        "c8ff8827263e3f2c75068dce13bad62aa88a19a3a65efc21f911841c39bf4a33",
+    ]
 
     static let builds = [
         // AOSP Cuttlefish 16644040 (aosp_cf_arm64_only_phone-userdebug, Android 17).
         Build(sha256: "3d76aec205f9103cff796896114af0666ab183b54d091fe5d4a35f5d2a214dd8",
-              patchedSHA256: "c8ff8827263e3f2c75068dce13bad62aa88a19a3a65efc21f911841c39bf4a33",
+              patchedSHA256: "116dca8b3e03dc7ee634a4424b33153ba329b5a9bf2a855210f7f4034f811aa5",
               patches: [
                   // R+X LOAD: p_filesz and p_memsz 0x3c060 → 0x3d000 (to 0x65000; the next segment is at 0x68000).
                   Patch(offset: 0xd0, hex: "00d0030000000000"),
@@ -123,12 +127,13 @@ enum GuestCamera {
                   // initDefaultCharsKeys: `mov w8, #2` (ANDROID_LENS_FACING_EXTERNAL) → `bl 0x64080`.
                   Patch(offset: 0x2dfa4, hex: "37d80094"),
                   // 0x640b0 (in the same zero padding; clang's bytes for the GPS helper):
-                  //   if __system_property_get("vendor.avo.camera.latitude", buf) == 0 →
-                  //   __system_property_get("vendor.avo.camera.longitude", buf) == 0 →
-                  //   atoi each, convert microdegrees to double, ExifUtilsImpl::setGpsLatitude/
-                  //   setGpsLongitude(this, value); then restore the overwritten `ldr x8, [x25]`.
+                  //   __system_property_get("vendor.avo.camera.location", buf[92]); split at ',';
+                  //   both fields are short enough for atoi to stay in int and each in range
+                  //   (|lat| <= 90e6, |lon| <= 180e6); then ExifUtilsImpl::setGpsLatitude/
+                  //   setGpsLongitude(this, microdegrees / 1e6); finally restore the
+                  //   overwritten `ldr x8, [x25]` and return. 92 bytes is PROP_VALUE_MAX.
                   Patch(offset: 0x640b0, hex: """
-                      fd7bbca9fd030091f35301a9f30319aac0030010e1830091daffff97a002003400040070e1c30091d6ffff9720020034e0830091b7fdff970000621e28020010010140fd0018611ee00313aa59eeff97e0c30091affdff970000621e28010010010140fd0018611ee00313aacdeeff97f35341a9fd7bc4a8280340f9c0035fd60000000080842e4176656e646f722e61766f2e63616d6572612e6c617469747564650076656e646f722e61766f2e63616d6572612e6c6f6e67697475646500
+                      fd7bb7a9fd030091f35301a9a0090010e1830091dbffff9780080034e183009102008052830b80525f00036be207005424686238a40700349fb000716000005442040011f9ffff17020700345f240071c80600542500028ba6040091e70306aa28700191ff0008eb02060054e400403964000034e7040091fbffff17e40006cb440500b49f2800f1a3000054e8040054c40040399fb4007181040054bf000039f40306aae00301aa9afdff97f303002a0a508952aaaba0727f020a6b6c030054eb030a4b7f020b6b0b030054e00314aa90fdff97f403002a0aa092524a57a1729f020a6b2c020054eb030a4b9f020b6bcb0100546002621e08020010010140fd0018611ee00319aa2aeeff97e00000348002621e28010010010140fd0018611ee00319aa9feeff97f35341a9fd7bc9a8280340f9c0035fd60000000080842e4176656e646f722e61766f2e63616d6572612e6c6f636174696f6e00
                       """),
                   // createJpegLocked, after setModel and before generateApp1:
                   // `ldr x8, [x25]` → `bl 0x640b0` (the helper reproduces the ldr).
@@ -155,14 +160,14 @@ enum GuestCamera {
         let sum = sumOutput.split(whereSeparator: \.isWhitespace).first.map(String.init) ?? ""
         if let build = builds.first(where: { $0.sha256 == sum }) { return .stock(build) }
         if builds.contains(where: { $0.patchedSHA256 == sum }) { return .patched }
-        if sum == previousPatchedSHA256, let build = builds.first { return .outdated(build) }
+        if previousPatchedSHA256s.contains(sum), let build = builds.first { return .outdated(build) }
         return .unknown
     }
 
-    /// The shell command for HostAgent: sets the two properties the patched
-    /// HAL reads for GPS EXIF, or clears both when there is no fix. Values are
-    /// signed microdegrees (latitude ±90, longitude ±180); the HAL divides by
-    /// 1,000,000, so no floating-point parsing is needed inside the HAL.
+    /// The shell command for HostAgent: sets the property the patched HAL
+    /// reads for GPS EXIF, or clears it when there is no fix. The value is
+    /// "latitude,longitude" in signed microdegrees (±90 and ±180); the HAL
+    /// divides by 1,000,000, so it needs no floating-point parsing.
     static func locationCommand(latitude: Double?, longitude: Double?) -> String {
         func microdegrees(_ degrees: Double, limit: Double) -> String {
             let clipped = min(max(degrees, -limit), limit)
@@ -170,8 +175,8 @@ enum GuestCamera {
         }
         let lat = latitude.flatMap { $0.isFinite ? microdegrees($0, limit: 90) : nil } ?? ""
         let lon = longitude.flatMap { $0.isFinite ? microdegrees($0, limit: 180) : nil } ?? ""
-        let valid = !lat.isEmpty && !lon.isEmpty
-        return "setprop \(latitudeProperty) \"\(valid ? lat : "")\"; setprop \(longitudeProperty) \"\(valid ? lon : "")\""
+        let value = !lat.isEmpty && !lon.isEmpty ? "\(lat),\(lon)" : ""
+        return "setprop \(locationProperty) \"\(value)\""
     }
 
     /// The HAL's configuration (ExternalCameraUtils.cpp `loadFromCfg`; it
