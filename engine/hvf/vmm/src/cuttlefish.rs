@@ -786,6 +786,7 @@ fn boot(options: &Options, renderer: Option<&RenderHost>, bluetooth: Option<&Arc
         let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
         properties.push_str(&text);
     }
+    let camera_name = camera::exif_name(&properties);
     android::prepend_property_overrides(&mut initrd, &properties);
     android::append_bootconfig(&mut initrd, &bootconfig);
     // earlycon on the PL011 until virtio_console loads, then hvc0: the PL011
@@ -958,7 +959,7 @@ fn boot(options: &Options, renderer: Option<&RenderHost>, bluetooth: Option<&Arc
     if let Some(present) = options.cameras {
         camera::HUB.set_events(Arc::new(move |event| camera_events.emit_sticky(event)));
         let cameras: Vec<Box<dyn VirtioDevice>> = (0..camera::CAMERAS)
-            .map(|index| Box::new(Media::new(index, present.0[index], &camera::HUB, Box::new(Hvf))) as Box<dyn VirtioDevice>)
+            .map(|index| Box::new(Media::new(index, present.0[index], &camera_name, &camera::HUB, Box::new(Hvf))) as Box<dyn VirtioDevice>)
             .collect();
         machine.add_virtio_functions(cameras);
     }

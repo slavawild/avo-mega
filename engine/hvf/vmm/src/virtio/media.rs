@@ -686,13 +686,16 @@ impl StreamStats {
 }
 
 pub struct Media {
+    /// What Android's external camera HAL puts in EXIF Make and Model.
+    card: String,
     state: Arc<Mutex<State>>,
 }
 
 impl Media {
     /// Camera `index` (camera.rs: BACK or FRONT); one Android does not
-    /// have when not `present`.
-    pub fn new(index: usize, present: bool, hub: &'static Hub, mapper: Box<dyn Mapper>) -> Media {
+    /// have when not `present`. `card` names it to Android and becomes the
+    /// EXIF Make and Model of its JPEGs.
+    pub fn new(index: usize, present: bool, card: &str, hub: &'static Hub, mapper: Box<dyn Mapper>) -> Media {
         let state = State {
             index,
             present,
@@ -705,16 +708,7 @@ impl Media {
             start: None,
             region: Region::new(REGION_SIZE, mapper),
         };
-        Media { state: Arc::new(Mutex::new(state)) }
-    }
-
-    fn card(&self) -> &'static str {
-        let state = self.state.lock().unwrap();
-        match (state.present, state.index) {
-            (false, _) => "Avo Camera (off)",
-            (true, camera::BACK) => "Avo Back Camera",
-            (true, _) => "Avo Front Camera",
-        }
+        Media { card: if present { card.to_string() } else { "Camera (off)".to_string() }, state: Arc::new(Mutex::new(state)) }
     }
 }
 
@@ -735,7 +729,7 @@ impl VirtioDevice for Media {
     fn config(&self) -> Vec<u8> {
         let mut config = vec![0u8; 40];
         put(&mut config, 0, CAP_VIDEO_CAPTURE | CAP_STREAMING);
-        put_name(&mut config, 8, 32, self.card());
+        put_name(&mut config, 8, 32, &self.card);
         config
     }
 
@@ -1088,8 +1082,11 @@ mod tests {
         let memory = Arc::new(GuestMemory::new(GuestRegion::new(RAM, 1 << 20).unwrap()));
         let hub = hub();
         let mapper = Recorder::default();
-        let mut device = Media::new(camera::FRONT, true, hub, Box::new(mapper.clone()));
-        assert_eq!(&device.config()[8..24], b"Avo Front Camera");
+        let mut device = Media::new(camera::FRONT, true, "Google Pixel 9 Pro", hub, Box::new(mapper.clone()));
+        let card = b"Google Pixel 9 Pro";
+        let config = device.config();
+        assert_eq!(&config[8..8 + card.len()], card);
+        assert_eq!(config[8 + card.len()], 0, "the HAL reads EXIF Make and Model as a C string");
         device.set_shared_memory_base(Some(0x8_0400_0000));
         assert_eq!(*mapper.0.lock().unwrap(), ["map 0x804000000 +0x4000000"]);
         let mut commands = Ring { desc: RAM, avail: RAM + 0x1000, used: RAM + 0x2000, size: 128, next: 0 };

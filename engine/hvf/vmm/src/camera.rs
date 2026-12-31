@@ -57,6 +57,26 @@ impl Present {
     }
 }
 
+/// The V4L2 card name, which Android's external camera HAL writes as both
+/// Make and Model in a JPEG's EXIF: the identity's manufacturer and model
+/// (`--properties`, the device profile), or a neutral name without one.
+pub fn exif_name(properties: &str) -> String {
+    let property = |key: &str| {
+        properties
+            .lines()
+            .filter_map(|line| line.split_once('='))
+            .filter(|(name, _)| *name == key)
+            .map(|(_, value)| value.trim())
+            .filter(|value| !value.is_empty())
+            .last()
+    };
+    match (property("ro.product.manufacturer"), property("ro.product.model")) {
+        (Some(manufacturer), Some(model)) => format!("{manufacturer} {model}"),
+        (Some(name), None) | (None, Some(name)) => name.to_string(),
+        (None, None) => "Camera".to_string(),
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Format {
     pub width: u32,
@@ -299,6 +319,16 @@ mod tests {
         assert_eq!(Present::parse("front"), Ok(Present([false, true])));
         assert_eq!(Present::parse("none"), Ok(Present([false, false])));
         assert!(Present::parse("side").is_err());
+    }
+
+    #[test]
+    fn the_camera_exif_name_comes_from_the_device_identity() {
+        let identity = "ro.boot.avo.version=1.1.2\nro.product.manufacturer=Google\nro.product.model=Pixel 9 Pro\nro.product.vendor.model=ignored\n";
+        assert_eq!(exif_name(identity), "Google Pixel 9 Pro");
+        assert_eq!(exif_name("ro.product.model=Only Model\n"), "Only Model");
+        assert_eq!(exif_name("ro.product.manufacturer=Avo\n"), "Avo");
+        assert_eq!(exif_name("ro.product.manufacturer= \nro.product.model=\n"), "Camera");
+        assert_eq!(exif_name(""), "Camera");
     }
 
     #[test]

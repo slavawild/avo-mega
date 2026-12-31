@@ -11,7 +11,9 @@
 //!                       [--no-microphone] [--cpu-clusters LIST] [--hardware NAME]
 //!
 //! --properties names a file of key=value lines that replace the image's
-//! properties (the device profile's identity, e.g. ro.product.model).
+//! properties (the device profile's identity, e.g. ro.product.model). Its
+//! manufacturer and model are also the cameras' V4L2 card name, which
+//! Android's external camera HAL writes as EXIF Make and Model.
 //!
 //! --gpu gfxstream renders Android on the Mac's GPU with the gfxstream in
 //! --gfxstream-dir (the directory with lib64/: Avo.app's own build, or an
