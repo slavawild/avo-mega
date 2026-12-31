@@ -991,7 +991,13 @@ as on a phone, 30 frames a second at every size, v4l2loopback ignored);
 then the HAL and cameraserver start again. With `remount` overlays, a
 file on the vendor overlay declares the camera features the emulated
 APEX would (`android.hardware.camera`, `.front`, `.any`, `.autofocus`),
-from the next start on.
+from the next start on. The patched copy also adds GPS EXIF to JPEGs from
+the current Avo Location fix: the daemon writes `vendor.avo.camera.latitude`
+and `vendor.avo.camera.longitude` (signed microdegrees) as root whenever
+Android's GPS fix changes, and the HAL sets them on each photo before
+generating APP1. With no fix (or before a fix exists) both properties are
+empty and photos carry no GPS; an app that re-encodes the JPEG without
+EXIF (AnonChat does) still drops the location from the uploaded copy.
 
 **Settings › Devices.** Wi-Fi (`wifiEnabled`: the host agent sets Android's switch at every start and on a change; off, Android is offline), Network speed (`networkSpeed`, the `network` command above) and the Mac's Bluetooth devices (`shareMacBluetooth`, MacBluetoothBridge) apply at once (`DeviceSettingsEngine`). Location moved here from Privacy & Security. Mobile data with a SIM, signal bars and the network type in Android's status bar go to the engine as the `cellular` command above (modem.rs).
 

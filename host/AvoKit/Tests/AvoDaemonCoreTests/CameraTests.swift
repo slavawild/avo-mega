@@ -202,10 +202,35 @@ import UniformTypeIdentifiers
         #expect(!GuestCamera.config.contains("'") && !GuestCamera.features.contains("'"), "both go through printf '%s' '…'")
     }
 
+    @Test func theGpsExifComesFromAvoLocationProperties() throws {
+        // 0x640b0 holds the helper that reads the two properties and calls
+        // ExifUtilsImpl::setGpsLatitude/setGpsLongitude, and the data it uses.
+        let helper = try patch(at: 0x640b0)
+        #expect(helper.bytes.count == 191 && 0x640b0 + helper.bytes.count <= 0x65000)
+        let text = String(decoding: helper.bytes, as: UTF8.self)
+        #expect(text.contains("vendor.avo.camera.latitude"))
+        #expect(text.contains("vendor.avo.camera.longitude"))
+        // createJpegLocked's `ldr x8, [x25]` becomes `bl 0x640b0`.
+        let hook = try patch(at: 0x48ea0)
+        let word = UInt32(0x9400_0000) | UInt32((0x640b0 - 0x48ea0) >> 2)
+        #expect(hook.bytes == (0..<4).map { UInt8(truncatingIfNeeded: word >> ($0 * 8)) })
+        // Signed microdegrees in the shell command; both empty without both
+        // values, so the HAL leaves GPS out when Avo has no fix.
+        #expect(GuestCamera.locationCommand(latitude: 25.75477, longitude: -80.27882)
+                == "setprop vendor.avo.camera.latitude \"25754770\"; setprop vendor.avo.camera.longitude \"-80278820\"")
+        #expect(GuestCamera.locationCommand(latitude: nil, longitude: -80.27882)
+                == "setprop vendor.avo.camera.latitude \"\"; setprop vendor.avo.camera.longitude \"\"")
+        #expect(GuestCamera.locationCommand(latitude: 95, longitude: -200)
+                == "setprop vendor.avo.camera.latitude \"90000000\"; setprop vendor.avo.camera.longitude \"-180000000\"")
+        #expect(GuestCamera.locationCommand(latitude: .infinity, longitude: .nan)
+                == "setprop vendor.avo.camera.latitude \"\"; setprop vendor.avo.camera.longitude \"\"")
+    }
+
     @Test func onlyTheKnownBuildIsPatched() {
         let path = GuestCamera.library
         #expect(GuestCamera.state(sumOutput: "\(build.sha256)  \(path)\n") == .stock(build))
         #expect(GuestCamera.state(sumOutput: "\(build.patchedSHA256)  \(path)\n") == .patched)
+        #expect(GuestCamera.state(sumOutput: "\(GuestCamera.previousPatchedSHA256)  \(path)\n") == .outdated(build))
         #expect(GuestCamera.state(sumOutput: "") == .unknown)
     }
 

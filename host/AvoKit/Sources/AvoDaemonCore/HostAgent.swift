@@ -199,6 +199,10 @@ actor HostAgent: DisplayResizing {
     private var answers = GuestAnswers()
     private var answerWatch: Task<Void, Never>?
     private var responsivenessSink: (@Sendable (Date?) -> Void)?
+    /// The location properties the camera HAL last got, and a command waiting
+    /// for Android to be ready (GuestCamera.locationCommand).
+    private var cameraLocationCommand: String?
+    private var pendingCameraLocation: String?
 
     init(engine: EngineControl, frames: FrameBridge, adbKey: ADBKey,
          connectGuest: @escaping @Sendable (UInt32) async throws -> any ByteStream) {
@@ -231,6 +235,7 @@ actor HostAgent: DisplayResizing {
         // announces every app, which is harmless (none is ever removed for it).
         known = ((try? await installedPackages()) ?? []).reduce(into: [:]) { $0[$1.package] = $1.versionCode }
         isReady = true
+        await applyCameraLocationIfNeeded()
         Task { [weak self] in
             await self?.raiseMediaVolume()
             await self?.turnOffMissingRadios()
@@ -3388,13 +3393,30 @@ extension HostAgent {
             logger.notice("cameras: Avo's camera HAL runs; back and front from the Mac")
         case .unknown:
             logger.notice("cameras: unknown camera HAL build; Android's cameras face \"external\"")
-        case .stock(let build):
+        case .stock(let build), .outdated(let build):
             guard let result = try? await root(GuestCamera.installScript(build)), result.succeeded else {
                 logger.error("cameras: the camera HAL keeps facing \"external\": patching it failed")
                 return
             }
             logger.notice("cameras: camera HAL patched and restarted; back and front from the Mac")
         }
+    }
+
+    /// Pass Avo's current Location fix to the patched camera HAL, whose JPEGs
+    /// carry it as GPS EXIF (GuestCamera). A nil fix clears the properties so
+    /// the next photo has no GPS. Before Android is ready the latest command
+    /// waits and `prepare` applies it; unchanged fixes cost no ADB command.
+    func setCameraLocation(_ fix: LocationFix?) async {
+        pendingCameraLocation = GuestCamera.locationCommand(latitude: fix?.latitude, longitude: fix?.longitude)
+        guard isReady else { return }
+        await applyCameraLocationIfNeeded()
+    }
+
+    private func applyCameraLocationIfNeeded() async {
+        guard let command = pendingCameraLocation, command != cameraLocationCommand else { return }
+        pendingCameraLocation = nil
+        guard let result = try? await root(command), result.succeeded else { return }
+        cameraLocationCommand = command
     }
 }
 

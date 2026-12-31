@@ -488,6 +488,7 @@ public final class VMMEngine: VMEngine, @unchecked Sendable {
             throw CancellationError()
         }
         if let location { try? await control.send(location.command) }
+        await agent.setCameraLocation(location)
         try? await control.send(Self.videoMicrophoneCommand(launch.config))
         // Settings › Devices › Network speed: the engine starts at full speed.
         if launch.config.networkSpeed != .full { try? await control.send(launch.config.networkSpeed.engineCommand) }
@@ -543,12 +544,14 @@ public final class VMMEngine: VMEngine, @unchecked Sendable {
     }
 
     /// Where Android's GPS says it is; nil for no fix (gnss.rs in the engine).
+    /// The same fix goes to the patched camera HAL for photos' GPS EXIF.
     public func setLocation(_ fix: LocationFix?) async {
-        let control = lock.withLock { () -> EngineControl? in
+        let (control, agent) = lock.withLock { () -> (EngineControl?, HostAgent?) in
             self.location = fix
-            return self.control
+            return (self.control, self.agent)
         }
         try? await control?.send(fix?.command ?? "location off")
+        await agent?.setCameraLocation(fix)
     }
 
     /// The Mac's appearance, time zone, clock, languages and battery for
