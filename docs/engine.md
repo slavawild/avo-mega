@@ -995,10 +995,11 @@ from the next start on. The patched copy also adds GPS EXIF to JPEGs from
 the current Avo Location fix: the daemon writes
 `vendor.avo.camera.location` (`latitude,longitude`, signed microdegrees, one
 property so the pair is never torn) as root whenever Android's GPS fix
-changes, and the HAL sets them on each photo before generating APP1. With no
-fix (or before a fix exists) the property is empty and photos carry no GPS;
-an app that re-encodes the JPEG without EXIF (AnonChat does) still drops the
-location from the uploaded copy.
+changes, and the HAL sets them on each photo before generating APP1, with
+GPSVersionID (2.2.0.0) as Exif requires for a GPS IFD. With no fix (or before
+a fix exists) the property is empty and photos carry no GPS at all; an app
+that re-encodes the JPEG without EXIF (AnonChat does) still drops the location
+from the uploaded copy.
 
 **Settings › Devices.** Wi-Fi (`wifiEnabled`: the host agent sets Android's switch at every start and on a change; off, Android is offline), Network speed (`networkSpeed`, the `network` command above) and the Mac's Bluetooth devices (`shareMacBluetooth`, MacBluetoothBridge) apply at once (`DeviceSettingsEngine`). Location moved here from Privacy & Security. Mobile data with a SIM, signal bars and the network type in Android's status bar go to the engine as the `cellular` command above (modem.rs).
 

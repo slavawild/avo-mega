@@ -204,9 +204,10 @@ import UniformTypeIdentifiers
 
     @Test func theGpsExifComesFromAvoLocationProperties() throws {
         // 0x640b0 holds the helper that reads the one location property,
-        // validates it and calls ExifUtilsImpl::setGpsLatitude/setGpsLongitude.
+        // validates it, calls ExifUtilsImpl::setGpsLatitude/setGpsLongitude
+        // and adds GPSVersionID.
         let helper = try patch(at: 0x640b0)
-        #expect(helper.bytes.count == 347 && 0x640b0 + helper.bytes.count <= 0x65000)
+        #expect(helper.bytes.count == 427 && 0x640b0 + helper.bytes.count <= 0x65000)
         let text = String(decoding: helper.bytes, as: UTF8.self)
         #expect(text.contains("vendor.avo.camera.location"))
         #expect(!text.contains("vendor.avo.camera.latitude"))
@@ -232,7 +233,7 @@ import UniformTypeIdentifiers
         let path = GuestCamera.library
         #expect(GuestCamera.state(sumOutput: "\(build.sha256)  \(path)\n") == .stock(build))
         #expect(GuestCamera.state(sumOutput: "\(build.patchedSHA256)  \(path)\n") == .patched)
-        #expect(GuestCamera.previousPatchedSHA256s.count == 2)
+        #expect(GuestCamera.previousPatchedSHA256s.count == 3)
         for previous in GuestCamera.previousPatchedSHA256s {
             #expect(GuestCamera.state(sumOutput: "\(previous)  \(path)\n") == .outdated(build))
         }

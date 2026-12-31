@@ -30,9 +30,10 @@ import Foundation
 /// after its EXIF object has Make/Model and before it generates APP1. It
 /// reads `vendor.avo.camera.location`, "lat,lon" in signed microdegrees
 /// (one property, so the pair cannot be torn), validates both ranges and, if
-/// present, calls ExifUtils' setGpsLatitude and setGpsLongitude so the photo
-/// carries the location Avo reports to Android. With the property empty the
-/// photo has no GPS EXIF.
+/// present, calls ExifUtils' setGpsLatitude and setGpsLongitude and adds the
+/// GPSVersionID (2.2.0.0) that Exif requires whenever a GPS IFD exists, so
+/// the photo carries the location Avo reports to Android. With the property
+/// empty the photo has no GPS EXIF at all.
 ///
 /// Every boot with those cameras, when the nodes are the engine's devices
 /// in that order, the copy is bind-mounted over the APEX's file (the image
@@ -99,19 +100,21 @@ enum GuestCamera {
         let patches: [Patch]
     }
 
-    /// The copies earlier Avos of this fork made (before location EXIF, and
-    /// with the first two-property GPS helper). Applying the patches below to
-    /// any of them yields the current copy too, so an Avo updated while
-    /// Android is running can patch the mounted copy in place.
+    /// The copies earlier Avos of this fork made (before location EXIF, with
+    /// the first two-property GPS helper, and with the first GPSVersionID-less
+    /// helper). Applying the patches below to any of them yields the current
+    /// copy too, so an Avo updated while Android is running can patch the
+    /// mounted copy in place.
     static let previousPatchedSHA256s: Set<String> = [
         "2b81a1a1cee8407dbb521271ca9847bc8039ea8abb2fd888e049f6410dd6bd04",
         "c8ff8827263e3f2c75068dce13bad62aa88a19a3a65efc21f911841c39bf4a33",
+        "116dca8b3e03dc7ee634a4424b33153ba329b5a9bf2a855210f7f4034f811aa5",
     ]
 
     static let builds = [
         // AOSP Cuttlefish 16644040 (aosp_cf_arm64_only_phone-userdebug, Android 17).
         Build(sha256: "3d76aec205f9103cff796896114af0666ab183b54d091fe5d4a35f5d2a214dd8",
-              patchedSHA256: "116dca8b3e03dc7ee634a4424b33153ba329b5a9bf2a855210f7f4034f811aa5",
+              patchedSHA256: "930e84490fc002084dd168c8b983b6e7a3c26573f76191968667359c7bd64cdf",
               patches: [
                   // R+X LOAD: p_filesz and p_memsz 0x3c060 → 0x3d000 (to 0x65000; the next segment is at 0x68000).
                   Patch(offset: 0xd0, hex: "00d0030000000000"),
@@ -130,10 +133,13 @@ enum GuestCamera {
                   //   __system_property_get("vendor.avo.camera.location", buf[92]); split at ',';
                   //   both fields are short enough for atoi to stay in int and each in range
                   //   (|lat| <= 90e6, |lon| <= 180e6); then ExifUtilsImpl::setGpsLatitude/
-                  //   setGpsLongitude(this, microdegrees / 1e6); finally restore the
-                  //   overwritten `ldr x8, [x25]` and return. 92 bytes is PROP_VALUE_MAX.
+                  //   setGpsLongitude(this, microdegrees / 1e6); then add GPSVersionID
+                  //   (EXIF_IFD_GPS, tag 0, BYTE[4] = 02 02 00 00) via the same virtual
+                  //   addVariableLengthEntry and release its unique_ptr ref with
+                  //   exif_entry_unref; finally restore `ldr x8, [x25]` and return.
+                  //   92 bytes is PROP_VALUE_MAX; the unique_ptr's sret slot is sp+0x80.
                   Patch(offset: 0x640b0, hex: """
-                      fd7bb7a9fd030091f35301a9a0090010e1830091dbffff9780080034e183009102008052830b80525f00036be207005424686238a40700349fb000716000005442040011f9ffff17020700345f240071c80600542500028ba6040091e70306aa28700191ff0008eb02060054e400403964000034e7040091fbffff17e40006cb440500b49f2800f1a3000054e8040054c40040399fb4007181040054bf000039f40306aae00301aa9afdff97f303002a0a508952aaaba0727f020a6b6c030054eb030a4b7f020b6b0b030054e00314aa90fdff97f403002a0aa092524a57a1729f020a6b2c020054eb030a4b9f020b6bcb0100546002621e08020010010140fd0018611ee00319aa2aeeff97e00000348002621e28010010010140fd0018611ee00319aa9feeff97f35341a9fd7bc9a8280340f9c0035fd60000000080842e4176656e646f722e61766f2e63616d6572612e6c6f636174696f6e00
+                      fd7bb7a9fd030091f35301a9200c0010e1830091dbffff97e00a0034e183009102008052830b80525f00036b420a005424686238040a00349fb000716000005442040011f9ffff17620900345f240071280900542500028ba6040091e70306aa28700191ff0008eb62080054e400403964000034e7040091fbffff17e40006cba40700b49f2800f1a300005448070054c40040399fb40071e1060054bf000039f40306aae00301aa9afdff97f303002a0a508952aaaba0727f020a6bcc050054eb030a4b7f020b6b6b050054e00314aa90fdff97f403002a0aa092524a57a1729f020a6b8c040054eb030a4b9f020b6b2b0400546002621e88040010010140fd0018611ee00319aa2aeeff97400300348002621ea8030010010140fd0018611ee00319aa9feeff9760020034280340f909cd40f9ff4300f9e8030291e00319aa610080520200805223008052840080528500805220013fd6e04340f9ff4300f9a00000b4080840f949408052090100b948ffff97f35341a9fd7bc9a8280340f9c0035fd61f2003d50000000080842e4176656e646f722e61766f2e63616d6572612e6c6f636174696f6e00
                       """),
                   // createJpegLocked, after setModel and before generateApp1:
                   // `ldr x8, [x25]` → `bl 0x640b0` (the helper reproduces the ldr).
