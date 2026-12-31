@@ -18,6 +18,7 @@ import Testing
         let phone = DeviceProfile(id: "p", name: "P", properties: [:], hardware: DeviceHardware(cpu: cpu))
         var config = VMConfig()
         config.cpuCount = 8
+        config.emulateHardware = false
         func arguments() -> [String] {
             VMMEngine.arguments(images: URL(filePath: "/img"),
                                 launch: EngineLaunch(config: config, paths: paths, image: image, bootConfigDisk: URL(filePath: "/c"), profile: phone))
@@ -40,6 +41,7 @@ import Testing
         let phone = DeviceProfile(id: "p", name: "P", properties: [:], hardware: DeviceHardware(soc: soc, memoryGB: 12))
         var config = VMConfig()
         config.memoryMiB = 8192
+        config.emulateHardware = false
         func arguments() -> [String] {
             VMMEngine.arguments(images: URL(filePath: "/img"),
                                 launch: EngineLaunch(config: config, paths: paths, image: image, bootConfigDisk: URL(filePath: "/c"), profile: phone),

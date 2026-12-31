@@ -14,6 +14,19 @@ let macMini8 = HostInfo(physicalMemoryBytes: 8 << 30, performanceCores: 4, effic
         #expect(VMConfig().validate(previous: nil, host: macBook16).filter { $0.severity == .error }.isEmpty)
     }
 
+    /// Hardware emulation is on unless the user explicitly turned it off, and
+    /// files saved before the setting existed get the default too.
+    @Test func emulatesTheProfileHardwareByDefault() throws {
+        #expect(VMConfig().emulateHardware)
+        let old = try JSONDecoder().decode(VMConfig.self, from: Data(#"{"memoryMiB": 6144}"#.utf8))
+        #expect(old.emulateHardware)
+        let off = try JSONDecoder().decode(VMConfig.self, from: Data(#"{"emulateHardware": false}"#.utf8))
+        #expect(!off.emulateHardware)
+        let encoded = try JSONEncoder().encode(off)
+        let restored = try JSONDecoder().decode(VMConfig.self, from: encoded)
+        #expect(!restored.emulateHardware)
+    }
+
     @Test func recommendedFitsTheHost() {
         let small = VMConfig.recommended(for: macMini8)
         #expect(small.memoryMiB == 4096)
@@ -44,6 +57,7 @@ let macMini8 = HostInfo(physicalMemoryBytes: 8 << 30, performanceCores: 4, effic
         }
         var config = VMConfig()
         config.memoryMiB = 8192
+        config.emulateHardware = false
         #expect(config.androidMemoryMiB(profile: phone(12), host: macStudio64) == 8192, "off: the setting")
         config.emulateHardware = true
         #expect(config.androidMemoryMiB(profile: phone(12), host: macStudio64) == 12288)

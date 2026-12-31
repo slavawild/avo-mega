@@ -102,9 +102,9 @@ public struct VMConfig: Codable, Equatable, Sendable {
     public var rooted: Bool
     public var deviceProfileID: String
     /// "Emulate this phone's hardware": apply the profile's SoC, CPU, GPU and
-    /// display (`DeviceHardware`) as well as its name, for testing a build's
-    /// per-device code paths. Off by default and ignored for Avo's honest
-    /// identity, which has no hardware to emulate.
+    /// display (`DeviceHardware`) as well as its name, so apps see the
+    /// profile's hardware by default. Ignored for Avo's honest identity,
+    /// which has no hardware to emulate.
     public var emulateHardware: Bool
     public var gms: GMSMode
     /// "ADB support": adb on this Mac can reach Android at 127.0.0.1:`adbPort`.
@@ -164,7 +164,7 @@ public struct VMConfig: Codable, Equatable, Sendable {
                 phoneGraphics: GraphicsSettings = .phoneDefault,
                 graphicsOverrides: [String: AppGraphicsOverride] = [:], performanceHUD: PerformanceHUDLevel = .off,
                 defaultWindowSize: WindowSize = WindowSize(width: 412, height: 892), appBarStyle: AppBarStyle = .standard,
-                rooted: Bool = false, deviceProfileID: String = DeviceProfile.defaultID, emulateHardware: Bool = false,
+                rooted: Bool = false, deviceProfileID: String = DeviceProfile.defaultID, emulateHardware: Bool = true,
                 gms: GMSMode = .none, adbEnabled: Bool = false, adbPort: Int = VMConfig.defaultADBPort, shareLocation: Bool = true, dockBadges: Bool = true,
                 wifiEnabled: Bool = true, networkSpeed: NetworkSpeed = .full, shareMacBluetooth: Bool = true,
                 cellularEnabled: Bool = false, mobileNetworkType: MobileNetworkType = .lte, cellularSignal: Int = 4,

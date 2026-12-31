@@ -42,6 +42,7 @@ final class GPULayerFakeEngine: GPULayerEngine, @unchecked Sendable {
         try FileManager.default.createDirectory(at: paths.desktop, withIntermediateDirectories: true)
         var config = VMConfig()
         config.createDesktopAlias = false
+        config.emulateHardware = false
         try config.save(to: paths.config)
         let template = root.appending(path: "AvoShim.app")
         try FileManager.default.createDirectory(at: template.appending(path: "Contents/MacOS"), withIntermediateDirectories: true)

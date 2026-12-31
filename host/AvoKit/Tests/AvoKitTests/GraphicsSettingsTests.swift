@@ -246,6 +246,7 @@ private func decode(_ json: String) throws -> VMConfig {
 
     @Test func androidsOwnScreenIsThePhonesWithItsHardware() {
         var config = VMConfig()
+        config.emulateHardware = false
         let phone = DeviceProfile.Display(width: 2400, height: 1080, dpi: 395)
         // Without the hardware, the apps' resolution decides.
         #expect(config.androidScreen(device: phone, backingScale: 2).width == 824)
